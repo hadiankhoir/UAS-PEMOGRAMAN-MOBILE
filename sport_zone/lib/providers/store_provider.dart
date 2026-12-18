@@ -3,15 +3,22 @@ import '../models/cart_item_model.dart';
 import '../models/product_model.dart';
 import '../services/database_helper.dart';
 
+enum SortOption { newest, priceAsc, priceDesc, stockDesc }
+
 class StoreProvider extends ChangeNotifier {
   final DatabaseHelper _dbHelper = DatabaseHelper.instance;
 
   List<ProductModel> _products = [];
   final List<CartItemModel> _cart = [];
+  final Set<int> _wishlistIds = {};
+  List<OrderRecord> _orders = [];
+
   bool _isLoading = false;
   String? _errorMessage;
   String _selectedCategory = 'Semua';
   String _searchQuery = '';
+  SortOption _sortOption = SortOption.newest;
+  bool _onlyWishlist = false;
 
   static const List<String> categories = [
     'Semua',
@@ -25,23 +32,52 @@ class StoreProvider extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   String get selectedCategory => _selectedCategory;
   String get searchQuery => _searchQuery;
+  SortOption get sortOption => _sortOption;
+  bool get onlyWishlist => _onlyWishlist;
+
   List<CartItemModel> get cartItems => List.unmodifiable(_cart);
+  List<OrderRecord> get orders => List.unmodifiable(_orders);
 
   int get totalProducts => _products.length;
   int get totalStock => _products.fold(0, (sum, item) => sum + item.stock);
   int get cartCount => _cart.fold(0, (sum, item) => sum + item.quantity);
   int get cartTotalPrice => _cart.fold(0, (sum, item) => sum + item.subtotal);
 
+  bool isWishlisted(int? id) => id != null && _wishlistIds.contains(id);
+
+  int stockValueByCategory(String category) {
+    return _products
+        .where((p) => p.category == category)
+        .fold(0, (sum, p) => sum + (p.price * p.stock));
+  }
+
+  int get totalStockValue {
+    return _products.fold(0, (sum, p) => sum + (p.price * p.stock));
+  }
+
   List<ProductModel> get filteredProducts {
-    return _products.where((product) {
+    final list = _products.where((product) {
       final matchesCategory =
           _selectedCategory == 'Semua' || product.category == _selectedCategory;
       final query = _searchQuery.trim().toLowerCase();
       final matchesSearch = query.isEmpty ||
           product.name.toLowerCase().contains(query) ||
           product.category.toLowerCase().contains(query);
-      return matchesCategory && matchesSearch;
+      final matchesWish = !_onlyWishlist || isWishlisted(product.id);
+      return matchesCategory && matchesSearch && matchesWish;
     }).toList();
+
+    switch (_sortOption) {
+      case SortOption.priceAsc:
+        list.sort((a, b) => a.price.compareTo(b.price));
+      case SortOption.priceDesc:
+        list.sort((a, b) => b.price.compareTo(a.price));
+      case SortOption.stockDesc:
+        list.sort((a, b) => b.stock.compareTo(a.stock));
+      case SortOption.newest:
+        break;
+    }
+    return list;
   }
 
   ProductModel? findProductById(int id) {
@@ -62,6 +98,25 @@ class StoreProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setSortOption(SortOption option) {
+    _sortOption = option;
+    notifyListeners();
+  }
+
+  void toggleOnlyWishlist() {
+    _onlyWishlist = !_onlyWishlist;
+    notifyListeners();
+  }
+
+  void toggleWishlist(int id) {
+    if (_wishlistIds.contains(id)) {
+      _wishlistIds.remove(id);
+    } else {
+      _wishlistIds.add(id);
+    }
+    notifyListeners();
+  }
+
   Future<void> loadProducts() async {
     _isLoading = true;
     _errorMessage = null;
@@ -69,8 +124,9 @@ class StoreProvider extends ChangeNotifier {
 
     try {
       _products = await _dbHelper.getProducts();
+      _orders = await _dbHelper.getOrders();
     } catch (e) {
-      _errorMessage = 'Gagal memuat produk: $e';
+      _errorMessage = 'Gagal memuat data toko: $e';
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -98,7 +154,7 @@ class StoreProvider extends ChangeNotifier {
       _syncCartWithProducts();
       return true;
     } catch (e) {
-      _errorMessage = 'Gagal mengubah produk: $e';
+      _errorMessage = 'Gagal memperbarui produk: $e';
       notifyListeners();
       return false;
     }
@@ -108,6 +164,7 @@ class StoreProvider extends ChangeNotifier {
     _errorMessage = null;
     try {
       await _dbHelper.deleteProduct(id);
+      _wishlistIds.remove(id);
       _cart.removeWhere((item) => item.product.id == id);
       await loadProducts();
       return true;
@@ -134,9 +191,7 @@ class StoreProvider extends ChangeNotifier {
   }
 
   String? addToCart(ProductModel product) {
-    if (product.stock <= 0) {
-      return 'Stok produk habis';
-    }
+    if (product.stock <= 0) return 'Stok produk sedang habis';
     final index = _cart.indexWhere((item) => item.product.id == product.id);
     if (index >= 0) {
       final currentQty = _cart[index].quantity;
@@ -154,8 +209,7 @@ class StoreProvider extends ChangeNotifier {
   void incrementCartItem(int productId) {
     final index = _cart.indexWhere((item) => item.product.id == productId);
     if (index < 0) return;
-    final maxStock = _cart[index].product.stock;
-    if (_cart[index].quantity < maxStock) {
+    if (_cart[index].quantity < _cart[index].product.stock) {
       _cart[index].quantity++;
       notifyListeners();
     }
@@ -172,13 +226,20 @@ class StoreProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> checkout() async {
+  Future<bool> checkoutWithDetails({
+    required String customerName,
+    required String phone,
+    required String deliveryMethod,
+  }) async {
     if (_cart.isEmpty) return false;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
+      final summaryParts = <String>[];
+      final total = cartTotalPrice;
+
       for (final item in _cart) {
         final current = findProductById(item.product.id!);
         if (current == null || current.stock < item.quantity) {
@@ -187,7 +248,27 @@ class StoreProvider extends ChangeNotifier {
         await _dbHelper.updateProduct(
           current.copyWith(stock: current.stock - item.quantity),
         );
+        summaryParts.add('${current.name} x${item.quantity}');
       }
+
+      final now = DateTime.now();
+      final ms = now.millisecondsSinceEpoch.toString();
+      final code =
+          'SZ-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-${ms.substring(ms.length - 4)}';
+
+      await _dbHelper.insertOrder(
+        OrderRecord(
+          code: code,
+          customerName: customerName.trim(),
+          phone: phone.trim(),
+          deliveryMethod: deliveryMethod,
+          totalAmount: total,
+          summary: summaryParts.join(', '),
+          createdAt:
+              '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year} ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}',
+        ),
+      );
+
       _cart.clear();
       await loadProducts();
       return true;
