@@ -1,21 +1,110 @@
-// lib/screens/cart_screen.dart
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/store_provider.dart';
 import '../utils/format_helper.dart';
+import 'orders_screen.dart';
 
 class CartScreen extends StatelessWidget {
   const CartScreen({super.key});
 
-  Future<void> _handleCheckout(BuildContext context, StoreProvider provider) async {
-    final ok = await provider.checkout();
+  Future<void> _openCheckoutSheet(
+    BuildContext context,
+    StoreProvider provider,
+  ) async {
+    final formKey = GlobalKey<FormState>();
+    final nameController = TextEditingController();
+    final phoneController = TextEditingController();
+    String deliveryMethod = 'Ambil di Toko';
+
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          20,
+          16,
+          MediaQuery.of(ctx).viewInsets.bottom + 20,
+        ),
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) => Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Detail Checkout',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: nameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Nama Pembeli',
+                    border: OutlineInputBorder(),
+                  ),
+                  validator: (v) =>
+                      (v == null || v.trim().length < 2) ? 'Nama wajib diisi' : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: phoneController,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'Nomor WhatsApp',
+                    border: OutlineInputBorder(),
+                  ),
+                  validator: (v) => (v == null || v.trim().length < 8)
+                      ? 'Nomor WA minimal 8 digit'
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: deliveryMethod,
+                  decoration: const InputDecoration(
+                    labelText: 'Metode Pengambilan',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'Ambil di Toko', child: Text('Ambil di Toko')),
+                    DropdownMenuItem(value: 'COD Sarolangun', child: Text('COD Sarolangun')),
+                    DropdownMenuItem(value: 'Kurir Reguler', child: Text('Kurir Reguler')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setModalState(() => deliveryMethod = v);
+                  },
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () async {
+                      if (!formKey.currentState!.validate()) return;
+                      final success = await provider.checkoutWithDetails(
+                        customerName: nameController.text,
+                        phone: phoneController.text,
+                        deliveryMethod: deliveryMethod,
+                      );
+                      if (ctx.mounted) Navigator.pop(ctx, success);
+                    },
+                    child: Text('Konfirmasi (${FormatHelper.rupiah(provider.cartTotalPrice)})'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          ok
-              ? 'Pesanan berhasil diproses & stok diperbarui'
-              : (provider.errorMessage ?? 'Gagal checkout'),
+          ok == true
+              ? 'Pesanan tersimpan di Riwayat & stok diperbarui'
+              : (provider.errorMessage ?? 'Checkout dibatalkan'),
         ),
       ),
     );
@@ -27,9 +116,41 @@ class CartScreen extends StatelessWidget {
     final items = provider.cartItems;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Keranjang Belanja')),
+      appBar: AppBar(
+        title: const Text('Keranjang Belanja'),
+        actions: [
+          IconButton(
+            tooltip: 'Riwayat Pesanan',
+            icon: const Icon(Icons.receipt_long),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const OrdersScreen()),
+              );
+            },
+          ),
+        ],
+      ),
       body: items.isEmpty
-          ? const Center(child: Text('Keranjang masih kosong.'))
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Keranjang masih kosong.'),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const OrdersScreen()),
+                      );
+                    },
+                    icon: const Icon(Icons.receipt_long),
+                    label: const Text('Lihat Riwayat Pesanan'),
+                  ),
+                ],
+              ),
+            )
           : Column(
               children: [
                 Expanded(
@@ -98,9 +219,9 @@ class CartScreen extends StatelessWidget {
                         child: FilledButton(
                           onPressed: provider.isLoading
                               ? null
-                              : () => _handleCheckout(context, provider),
+                              : () => _openCheckoutSheet(context, provider),
                           child: Text(
-                            provider.isLoading ? 'Memproses...' : 'Checkout Pesanan',
+                            provider.isLoading ? 'Memproses...' : 'Lanjut Checkout',
                           ),
                         ),
                       ),
