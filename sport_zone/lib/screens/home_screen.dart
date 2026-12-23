@@ -1,7 +1,7 @@
-// lib/screens/home_screen.dart
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/store_provider.dart';
+import '../utils/format_helper.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -10,6 +10,9 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final provider = context.watch<StoreProvider>();
     final primary = Theme.of(context).colorScheme.primary;
+    final totalValue = provider.totalStockValue;
+    final categoryList =
+        StoreProvider.categories.where((c) => c != 'Semua').toList();
 
     return Scaffold(
       appBar: AppBar(title: const Text('SPORT ZONE STORE')),
@@ -45,7 +48,7 @@ class HomeScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Temukan jersey, sepatu olahraga, bola & raket, serta alat fitness untuk mendukung gaya hidup aktif Anda.',
+                  'Belanja pakaian & jersey, sepatu olahraga, bola & raket, serta alat fitness & gym dengan kualitas terjamin.',
                   style: TextStyle(color: Colors.white70),
                 ),
               ],
@@ -98,38 +101,53 @@ class HomeScreen extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              leading: Icon(Icons.account_balance_wallet, color: primary),
+              title: const Text('Estimasi Nilai Stok Toko'),
+              subtitle: Text(
+                FormatHelper.rupiah(totalValue),
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: primary,
+                  fontSize: 16,
+                ),
+              ),
+            ),
+          ),
           const SizedBox(height: 20),
           Text(
-            'Kategori Utama',
+            'Distribusi Nilai Stok per Kategori',
             style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
-          const Card(
-            child: ListTile(
-              leading: Icon(Icons.checkroom, color: Color(0xFF0066FF)),
-              title: Text('Pakaian & Jersey'),
-              subtitle: Text('Kaos dry-fit, jersey latihan, dan celana training.'),
-            ),
-          ),
-          const Card(
-            child: ListTile(
-              leading: Icon(Icons.directions_run, color: Color(0xFF0066FF)),
-              title: Text('Sepatu Olahraga'),
-              subtitle: Text('Sepatu lari, badminton, dan aktivitas lapangan.'),
-            ),
-          ),
-          const Card(
-            child: ListTile(
-              leading: Icon(Icons.sports_tennis, color: Color(0xFF0066FF)),
-              title: Text('Bola & Raket'),
-              subtitle: Text('Raket badminton, bola basket, dan bola sepak.'),
-            ),
-          ),
-          const Card(
-            child: ListTile(
-              leading: Icon(Icons.fitness_center, color: Color(0xFF0066FF)),
-              title: Text('Alat Fitness & Gym'),
-              subtitle: Text('Dumbbell, matras yoga, dan perlengkapan latihan.'),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: categoryList.map((cat) {
+                  final val = provider.stockValueByCategory(cat);
+                  final ratio = totalValue == 0 ? 0.0 : (val / totalValue).clamp(0.0, 1.0);
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(cat, style: const TextStyle(fontWeight: FontWeight.w600)),
+                            Text(FormatHelper.rupiah(val)),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        LinearProgressIndicator(value: ratio),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
             ),
           ),
         ],
