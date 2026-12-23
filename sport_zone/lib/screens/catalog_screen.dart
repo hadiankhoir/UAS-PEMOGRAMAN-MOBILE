@@ -1,6 +1,6 @@
-// lib/screens/catalog_screen.dart
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../models/product_model.dart';
 import '../providers/store_provider.dart';
 import '../utils/format_helper.dart';
 import 'product_detail_screen.dart';
@@ -17,6 +17,24 @@ class CatalogScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Katalog Toko'),
         actions: [
+          IconButton(
+            tooltip: 'Filter Favorit',
+            icon: Icon(
+              provider.onlyWishlist ? Icons.favorite : Icons.favorite_border,
+            ),
+            onPressed: provider.toggleOnlyWishlist,
+          ),
+          PopupMenuButton<SortOption>(
+            tooltip: 'Urutkan',
+            icon: const Icon(Icons.sort),
+            onSelected: provider.setSortOption,
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: SortOption.newest, child: Text('Terbaru')),
+              PopupMenuItem(value: SortOption.priceAsc, child: Text('Harga Termurah')),
+              PopupMenuItem(value: SortOption.priceDesc, child: Text('Harga Termahal')),
+              PopupMenuItem(value: SortOption.stockDesc, child: Text('Stok Terbanyak')),
+            ],
+          ),
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: () => provider.loadProducts(),
@@ -59,23 +77,30 @@ class CatalogScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildList(BuildContext context, StoreProvider provider, List products) {
+  Widget _buildList(
+    BuildContext context,
+    StoreProvider provider,
+    List<ProductModel> products,
+  ) {
     if (provider.isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
 
     if (provider.errorMessage != null) {
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(provider.errorMessage!, textAlign: TextAlign.center),
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: () => provider.loadProducts(),
-              child: const Text('Coba Lagi'),
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(provider.errorMessage!, textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: () => provider.loadProducts(),
+                child: const Text('Coba Lagi'),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -89,11 +114,23 @@ class CatalogScreen extends StatelessWidget {
       itemCount: products.length,
       itemBuilder: (context, index) {
         final p = products[index];
+        final isLowStock = p.stock <= 5;
+        final wished = provider.isWishlisted(p.id);
+
         return Card(
           margin: const EdgeInsets.only(bottom: 12),
           child: ListTile(
+            leading: IconButton(
+              icon: Icon(
+                wished ? Icons.favorite : Icons.favorite_border,
+                color: wished ? Colors.red : null,
+              ),
+              onPressed: p.id == null ? null : () => provider.toggleWishlist(p.id!),
+            ),
             title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text('${p.category} • ${p.sizeInfo} • Stok: ${p.stock}'),
+            subtitle: Text(
+              '${p.category} • ${p.sizeInfo} • Stok: ${p.stock}${isLowStock ? ' (Menipis)' : ''}',
+            ),
             trailing: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -111,7 +148,7 @@ class CatalogScreen extends StatelessWidget {
                     final err = provider.addToCart(p);
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: Text(err ?? '${p.name} masuk ke keranjang'),
+                        content: Text(err ?? '${p.name} ditambahkan ke keranjang'),
                       ),
                     );
                   },
